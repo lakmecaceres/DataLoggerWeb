@@ -34,7 +34,7 @@ class DataLogger:
             "Croissant": "CJ23.56.002",
             "Nutmeg": "CJ23.56.003",
             "Tank": "CJ23.56.004",
-            "JellyBean": "CJ24.56.001",
+            "Jellybean": "CJ24.56.001",
             "Pringle": "CJ24.56.002",
             "Paarl": "CJ24.56.003",
             "Rambo": "CJ24.56.004",
@@ -396,9 +396,9 @@ class DataLogger:
 
         # Split comma-separated slabs and process each one
         slab_parts = [s.strip() for s in slab_raw.split(',') if s.strip()]
-        # Raw slabs (zero-padded only, no hemisphere offset) for krienen_lab_identifier
-        raw_slabs = [s.zfill(2) if s.isdigit() else s for s in slab_parts]
-        # Offset slabs (with hemisphere adjustment) for tissue_name
+        # Raw slabs (no hemisphere offset) for krienen_lab_identifier
+        raw_slabs = list(slab_parts)
+        # Offset slabs (with hemisphere adjustment) for tissue_name (zero-padded)
         processed_slabs = []
         for s in slab_parts:
             if hemisphere == "RIGHT":
@@ -572,7 +572,9 @@ class DataLogger:
 
         # slab_for_id = original slab numbers (no hemisphere offset) for krienen_lab_identifier
         # slab = offset slab numbers for tissue_name
-        slab_part = f"Slab{slab_for_id or slab}"
+        slab_value = slab_for_id or slab
+        slab_label = "Slabs" if "_" in str(slab_value) else "Slab"
+        slab_part = f"{slab_label}{slab_value}"
         tile_part = f"Tile{int(tile)}" if str(tile).isdigit() else tile
 
         krienen_lab_identifier = f"{current_date}_HMBA_{mit_name}_{slab_part}_{tile_part}_{sort_method}_{modality}{x + 1}"
