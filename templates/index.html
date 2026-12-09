@@ -414,6 +414,54 @@
             }
         }
 
+        // Dropdowns: the first Enter opens the list rather than skipping past it.
+        // selectEnterTarget = a dropdown Enter has already acted on, so the next
+        // Enter keeps the value and moves on. pickerOpenFor = one whose list we
+        // actually managed to open; only then does choosing a value auto-advance,
+        // so changing a dropdown with the mouse never yanks focus away.
+        let selectEnterTarget = null;
+        let pickerOpenFor = null;
+        let advancePending = false;
+
+        function clearSelectState() {
+            selectEnterTarget = null;
+            pickerOpenFor = null;
+        }
+
+        function openDropdown(el) {
+            if (typeof el.showPicker !== 'function') return false;
+            try {
+                el.showPicker();
+                return true;
+            } catch (err) {
+                return false; // blocked, or unsupported for this element
+            }
+        }
+
+        function handleSelectEnter(el, shiftKey) {
+            if (advancePending) return; // a choice is already moving us along
+
+            if (shiftKey) {
+                clearSelectState();
+                moveFocus(el, -1);
+                return;
+            }
+
+            // Second Enter on the same dropdown: keep the current value, move on.
+            if (selectEnterTarget === el) {
+                clearSelectState();
+                moveFocus(el, 1);
+                return;
+            }
+
+            selectEnterTarget = el;
+            if (openDropdown(el)) {
+                pickerOpenFor = el;
+            }
+            // Where the browser won't open the list for us, focus simply stays put
+            // so the arrow keys can pick a value; the next Enter moves on.
+        }
+
         function handleFormKeydown(e) {
             if (e.key !== 'Enter' || e.isComposing) return;
             const el = e.target;
@@ -424,12 +472,32 @@
                 return;
             }
 
-            const isField = (el.tagName === 'INPUT' && el.type !== 'button' && el.type !== 'submit') ||
-                            el.tagName === 'SELECT';
+            if (el.tagName === 'SELECT') {
+                e.preventDefault();
+                handleSelectEnter(el, e.shiftKey);
+                return;
+            }
+
+            const isField = el.tagName === 'INPUT' && el.type !== 'button' && el.type !== 'submit';
             if (!isField) return; // buttons (Paste, Submit, Download) keep normal Enter behavior
 
             e.preventDefault(); // also stops Enter from submitting the form early
+            clearSelectState();
             moveFocus(el, e.shiftKey ? -1 : 1);
+        }
+
+        // Choosing a value from a list we opened advances to the next field. The
+        // timeout lets the field's own onchange finish first, so rows it shows or
+        // hides are already settled when we work out what the next field is.
+        function handleFormChange(e) {
+            if (e.target.tagName !== 'SELECT' || pickerOpenFor !== e.target) return;
+            const el = e.target;
+            clearSelectState();
+            advancePending = true;
+            setTimeout(() => {
+                advancePending = false;
+                moveFocus(el, 1);
+            }, 0);
         }
 
         // If the browser blocks Submit because a required field is empty on another tab,
@@ -772,7 +840,13 @@
 
             const form = document.getElementById('dataForm');
             form.addEventListener('keydown', handleFormKeydown);
+            form.addEventListener('change', handleFormChange);
             form.addEventListener('invalid', handleInvalidField, true);
+
+            // Focus leaving a dropdown by any other route drops its pending state
+            form.addEventListener('focusin', e => {
+                if (e.target !== selectEnterTarget) clearSelectState();
+            });
 
             // Mobile keyboards: show "Next" on the Enter key
             form.querySelectorAll('input, select, textarea').forEach(el => {
