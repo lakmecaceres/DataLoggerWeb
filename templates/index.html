@@ -89,10 +89,10 @@
             <input type="hidden" name="user_first_name" id="user_first_name" />
 
             <div class="tabs">
-                <div class="tab active" onclick="showTab('tissue')">Tissue</div>
-                <div class="tab" onclick="showTab('facs')">FACS</div>
-                <div class="tab" onclick="showTab('cdna')">cDNA</div>
-                <div class="tab" onclick="showTab('libraries')">Libraries</div>
+                <div class="tab active" data-tab="tissue" onclick="showTab('tissue')">Tissue</div>
+                <div class="tab" data-tab="facs" onclick="showTab('facs')">FACS</div>
+                <div class="tab" data-tab="cdna" onclick="showTab('cdna')">cDNA</div>
+                <div class="tab" data-tab="libraries" onclick="showTab('libraries')">Libraries</div>
             </div>
 
             <!-- Tissue Tab -->
@@ -347,13 +347,102 @@
         })();
 
         // Tab functionality
+        const TAB_ORDER = ['tissue', 'facs', 'cdna', 'libraries'];
+
         function showTab(tabName) {
-            const tabContents = document.querySelectorAll('.tab-content');
-            tabContents.forEach(content => content.classList.remove('active'));
-            const tabs = document.querySelectorAll('.tab');
-            tabs.forEach(tab => tab.classList.remove('active'));
-            document.getElementById(tabName).classList.add('active');
-            event.target.classList.add('active');
+            document.querySelectorAll('.tab-content').forEach(content => {
+                content.classList.toggle('active', content.id === tabName);
+            });
+            document.querySelectorAll('.tab').forEach(tab => {
+                tab.classList.toggle('active', tab.dataset.tab === tabName);
+            });
+        }
+
+        // KEYBOARD NAVIGATION
+        // Enter = next field, Shift+Enter = previous field.
+        // At the end of a tab, Enter moves to the first field of the next tab.
+        // After the last field of the last tab, focus lands on Submit
+        // (press Enter again there to submit).
+        function getNavFields(tabName) {
+            const panel = document.getElementById(tabName);
+            return Array.from(panel.querySelectorAll('input, select, textarea')).filter(el =>
+                el.type !== 'hidden' &&
+                !el.disabled &&
+                !el.readOnly &&
+                el.offsetParent !== null   // skips hidden rows (e.g. Project Name when not "Other")
+            );
+        }
+
+        function focusField(el) {
+            el.focus();
+            // Mimic Tab: select existing text so it can be typed over
+            if (el.tagName === 'INPUT') {
+                try { el.select(); } catch (e) { /* some input types don't support select() */ }
+            }
+        }
+
+        function moveFocus(currentEl, direction) {
+            const panel = currentEl.closest('.tab-content');
+            if (!panel) return;
+            let tabIdx = TAB_ORDER.indexOf(panel.id);
+            const fields = getNavFields(panel.id);
+            const idx = fields.indexOf(currentEl);
+            const target = fields[idx + direction];
+
+            if (target) {
+                focusField(target);
+                return;
+            }
+
+            // Past the edge of this tab: walk to the next/previous tab that has a usable field
+            tabIdx += direction;
+            while (tabIdx >= 0 && tabIdx < TAB_ORDER.length) {
+                showTab(TAB_ORDER[tabIdx]);
+                const nextFields = getNavFields(TAB_ORDER[tabIdx]);
+                if (nextFields.length) {
+                    focusField(direction > 0 ? nextFields[0] : nextFields[nextFields.length - 1]);
+                    return;
+                }
+                tabIdx += direction;
+            }
+
+            // Ran off the end of the last tab -> Submit button
+            if (direction > 0) {
+                document.querySelector('.submit-btn').focus();
+            } else {
+                showTab(panel.id); // already at the very first field; stay put
+            }
+        }
+
+        function handleFormKeydown(e) {
+            if (e.key !== 'Enter' || e.isComposing) return;
+            const el = e.target;
+
+            // Holding Enter down should never run through the form and submit it
+            if (e.repeat) {
+                e.preventDefault();
+                return;
+            }
+
+            const isField = (el.tagName === 'INPUT' && el.type !== 'button' && el.type !== 'submit') ||
+                            el.tagName === 'SELECT';
+            if (!isField) return; // buttons (Paste, Submit, Download) keep normal Enter behavior
+
+            e.preventDefault(); // also stops Enter from submitting the form early
+            moveFocus(el, e.shiftKey ? -1 : 1);
+        }
+
+        // If the browser blocks Submit because a required field is empty on another tab,
+        // switch to that tab so the field (and the browser's warning) is visible.
+        let invalidTabSwitched = false;
+        function handleInvalidField(e) {
+            if (invalidTabSwitched) return;
+            const panel = e.target.closest('.tab-content');
+            if (panel && !panel.classList.contains('active')) {
+                showTab(panel.id);
+            }
+            invalidTabSwitched = true;
+            setTimeout(() => { invalidTabSwitched = false; }, 0);
         }
 
         function setUserNameField() {
@@ -682,6 +771,14 @@
             });
 
             const form = document.getElementById('dataForm');
+            form.addEventListener('keydown', handleFormKeydown);
+            form.addEventListener('invalid', handleInvalidField, true);
+
+            // Mobile keyboards: show "Next" on the Enter key
+            form.querySelectorAll('input, select, textarea').forEach(el => {
+                if (el.type !== 'hidden') el.setAttribute('enterkeyhint', 'next');
+            });
+
             form.addEventListener('submit', function(event) {
                 event.preventDefault();
                 validateForm(event);
